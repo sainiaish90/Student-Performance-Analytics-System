@@ -1,12 +1,18 @@
 
 import csv
 import os
+import pandas as pd
+import numpy as np
 import matplotlib.pyplot as plt
+
 from sklearn.tree import DecisionTreeClassifier
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.platypus import (
+    SimpleDocTemplate, Table, TableStyle,
+    Paragraph, Spacer
+)
 from reportlab.lib.styles import getSampleStyleSheet
 
 
@@ -34,30 +40,49 @@ students = []
 
 if os.path.exists(students_file) and os.path.getsize(students_file) > 0:
 
-    with open(students_file, "r", newline="") as file:
-        reader = csv.reader(file)
-        next(reader, None)
+    try:
+        df_loaded = pd.read_csv(students_file)
 
-        for row in reader:
-            if len(row) == 3:
-                try:
-                    students.append([
-                        row[0],
-                        float(row[1]),
-                        float(row[2])
-                    ])
-                except ValueError:
-                    continue
+        required_columns = ["Name", "Marks", "Attendance"]
+
+        if all(column in df_loaded.columns for column in required_columns):
+
+            df_loaded = df_loaded[required_columns].dropna()
+
+            students = [
+                [
+                    str(row["Name"]),
+                    float(row["Marks"]),
+                    float(row["Attendance"])
+                ]
+                for _, row in df_loaded.iterrows()
+            ]
+
+    except (ValueError, pd.errors.ParserError, KeyError):
+        print("Existing CSV could not be read. Loading default records.")
 
 if not students:
     students = default_students.copy()
 
-    with open(students_file, "w", newline="") as file:
-        writer = csv.writer(file)
-        writer.writerow(["Name", "Marks", "Attendance"])
-        writer.writerows(students)
+    pd.DataFrame(
+        students,
+        columns=["Name", "Marks", "Attendance"]
+    ).to_csv(students_file, index=False)
 
 print("Student records loaded successfully!")
+print("Pandas and NumPy initialized successfully!")
+
+
+# ====================================
+# DATAFRAME HELPER
+# ====================================
+
+def get_dataframe():
+
+    return pd.DataFrame(
+        students,
+        columns=["Name", "Marks", "Attendance"]
+    )
 
 
 # ====================================
@@ -66,10 +91,9 @@ print("Student records loaded successfully!")
 
 def save_students():
 
-    with open(students_file, "w", newline="") as file:
-        writer = csv.writer(file)
-        writer.writerow(["Name", "Marks", "Attendance"])
-        writer.writerows(students)
+    df = get_dataframe()
+
+    df.to_csv(students_file, index=False)
 
 
 # ====================================
@@ -139,11 +163,9 @@ while True:
 
         print("\nSTUDENT RECORDS")
 
-        for student in students:
-            print("----------------------")
-            print("Name:", student[0])
-            print("Marks:", student[1])
-            print("Attendance:", student[2])
+        df = get_dataframe()
+
+        print(df.to_string(index=False))
 
 
     # ====================================
@@ -158,13 +180,15 @@ while True:
             print("No student records available.")
             continue
 
-        total_marks = 0
+        df = get_dataframe()
 
-        for student in students:
+        total_marks = np.sum(df["Marks"].to_numpy())
+        average = np.mean(df["Marks"].to_numpy())
 
-            name = student[0]
-            marks = student[1]
-            total_marks += marks
+        for _, student in df.iterrows():
+
+            name = student["Name"]
+            marks = student["Marks"]
 
             if marks >= 80:
                 category = "Excellent"
@@ -181,11 +205,12 @@ while True:
             print("Category:", category)
             print("Result:", result)
 
-        average = total_marks / len(students)
-
         print("----------------------")
         print("Total Marks:", total_marks)
-        print("Average Marks:", average)
+        print("Average Marks:", round(average, 2))
+
+        print("\nPANDAS STATISTICAL SUMMARY")
+        print(df[["Marks", "Attendance"]].describe())
 
 
     # ====================================
@@ -211,6 +236,7 @@ while True:
                 print("Previous marks must be between 0 and 100.")
 
             else:
+
                 new_student = [[
                     study_hours,
                     attendance,
@@ -282,10 +308,9 @@ while True:
             print("No student records available.")
             continue
 
-        names = [student[0] for student in students]
-        marks = [student[1] for student in students]
+        df = get_dataframe()
 
-        plt.bar(names, marks)
+        plt.bar(df["Name"], df["Marks"])
         plt.title("Student Performance Analysis")
         plt.xlabel("Student Names")
         plt.ylabel("Marks")
@@ -303,8 +328,10 @@ while True:
             print("No student records available.")
             continue
 
-        pass_count = sum(1 for s in students if s[1] >= 40)
-        fail_count = len(students) - pass_count
+        df = get_dataframe()
+
+        pass_count = int(np.sum(df["Marks"].to_numpy() >= 40))
+        fail_count = len(df) - pass_count
 
         plt.pie(
             [pass_count, fail_count],
@@ -328,13 +355,12 @@ while True:
             print("No student records available.")
             continue
 
-        total_attendance = 0
+        df = get_dataframe()
 
-        for student in students:
+        for _, student in df.iterrows():
 
-            name = student[0]
-            attendance = student[2]
-            total_attendance += attendance
+            name = student["Name"]
+            attendance = student["Attendance"]
 
             if attendance >= 75:
                 status = "Good Attendance"
@@ -346,10 +372,10 @@ while True:
             print("Attendance:", attendance, "%")
             print("Status:", status)
 
-        average_attendance = total_attendance / len(students)
+        average_attendance = np.mean(df["Attendance"].to_numpy())
 
         print("----------------------")
-        print("Average Attendance:", average_attendance, "%")
+        print("Average Attendance:", round(average_attendance, 2), "%")
 
 
     # ====================================
@@ -361,44 +387,46 @@ while True:
         print("\nSTUDENT SEARCH")
 
         search_name = input("Enter student name: ").strip()
-        found = False
 
-        for student in students:
+        df = get_dataframe()
 
-            if student[0].lower() == search_name.lower():
+        result_df = df[
+            df["Name"].str.lower() == search_name.lower()
+        ]
 
-                name = student[0]
-                marks = student[1]
-                attendance = student[2]
+        if not result_df.empty:
 
-                if marks >= 80:
-                    category = "Excellent"
-                elif marks >= 60:
-                    category = "Good"
-                else:
-                    category = "Needs Improvement"
+            student = result_df.iloc[0]
 
-                result = "PASS" if marks >= 40 else "FAIL"
+            name = student["Name"]
+            marks = student["Marks"]
+            attendance = student["Attendance"]
 
-                status = (
-                    "Good Attendance"
-                    if attendance >= 75
-                    else "Low Attendance"
-                )
+            if marks >= 80:
+                category = "Excellent"
+            elif marks >= 60:
+                category = "Good"
+            else:
+                category = "Needs Improvement"
 
-                print("\nStudent Found!")
-                print("----------------------")
-                print("Name:", name)
-                print("Marks:", marks)
-                print("Attendance:", attendance, "%")
-                print("Category:", category)
-                print("Result:", result)
-                print("Attendance Status:", status)
+            result = "PASS" if marks >= 40 else "FAIL"
 
-                found = True
-                break
+            status = (
+                "Good Attendance"
+                if attendance >= 75
+                else "Low Attendance"
+            )
 
-        if not found:
+            print("\nStudent Found!")
+            print("----------------------")
+            print("Name:", name)
+            print("Marks:", marks)
+            print("Attendance:", attendance, "%")
+            print("Category:", category)
+            print("Result:", result)
+            print("Attendance Status:", status)
+
+        else:
             print("Student not found!")
 
 
@@ -563,17 +591,14 @@ while True:
             print("No student records available.")
             continue
 
-        sorted_students = sorted(
-            students,
-            key=lambda student: student[1],
-            reverse=True
+        df = get_dataframe()
+
+        sorted_df = df.sort_values(
+            by="Marks",
+            ascending=False
         )
 
-        for student in sorted_students:
-            print("----------------------")
-            print("Name:", student[0])
-            print("Marks:", student[1])
-            print("Attendance:", student[2])
+        print(sorted_df.to_string(index=False))
 
 
     # ====================================
@@ -588,18 +613,20 @@ while True:
             print("No student records available.")
             continue
 
-        ranked_students = sorted(
-            students,
-            key=lambda student: student[1],
-            reverse=True
+        df = get_dataframe()
+
+        ranked_df = df.sort_values(
+            by="Marks",
+            ascending=False
+        ).reset_index(drop=True)
+
+        ranked_df.insert(
+            0,
+            "Rank",
+            np.arange(1, len(ranked_df) + 1)
         )
 
-        for index, student in enumerate(ranked_students, start=1):
-            print("----------------------")
-            print("Rank:", index)
-            print("Name:", student[0])
-            print("Marks:", student[1])
-            print("Attendance:", student[2])
+        print(ranked_df.to_string(index=False))
 
 
     # ====================================
@@ -616,54 +643,43 @@ while True:
             print("No student records available.")
             continue
 
-        sorted_students = sorted(
-            students,
-            key=lambda student: student[1],
-            reverse=True
+        df = get_dataframe()
+
+        report_df = df.sort_values(
+            by="Marks",
+            ascending=False
+        ).reset_index(drop=True)
+
+        report_df.insert(
+            0,
+            "Rank",
+            np.arange(1, len(report_df) + 1)
         )
 
-        report_file = "student_performance_report.csv"
+        report_df["Performance Category"] = np.where(
+            report_df["Marks"] >= 80,
+            "Excellent",
+            np.where(
+                report_df["Marks"] >= 60,
+                "Good",
+                "Needs Improvement"
+            )
+        )
 
-        with open(report_file, "w", newline="") as file:
+        report_df["Result"] = np.where(
+            report_df["Marks"] >= 40,
+            "PASS",
+            "FAIL"
+        )
 
-            writer = csv.writer(file)
-
-            writer.writerow([
-                "Rank",
-                "Student Name",
-                "Marks",
-                "Attendance",
-                "Performance Category",
-                "Result"
-            ])
-
-            for rank, student in enumerate(sorted_students, start=1):
-
-                name = student[0]
-                marks = student[1]
-                attendance = student[2]
-
-                if marks >= 80:
-                    category = "Excellent"
-                elif marks >= 60:
-                    category = "Good"
-                else:
-                    category = "Needs Improvement"
-
-                result = "PASS" if marks >= 40 else "FAIL"
-
-                writer.writerow([
-                    rank,
-                    name,
-                    marks,
-                    attendance,
-                    category,
-                    result
-                ])
+        report_df.to_csv(
+            "student_performance_report.csv",
+            index=False
+        )
 
         print("\nStudent Performance Report Generated Successfully!")
-        print("File Name:", report_file)
-        print("Total Students:", len(students))
+        print("File Name: student_performance_report.csv")
+        print("Total Students:", len(report_df))
         print("Report saved in your project folder.")
 
 
@@ -681,10 +697,11 @@ while True:
             print("No student records available.")
             continue
 
-        sorted_students = sorted(
-            students,
-            key=lambda student: student[1],
-            reverse=True
+        df = get_dataframe()
+
+        sorted_df = df.sort_values(
+            by="Marks",
+            ascending=False
         )
 
         pdf_file = "student_performance_report.pdf"
@@ -702,14 +719,13 @@ while True:
         elements.append(title)
         elements.append(Spacer(1, 20))
 
-        total_marks = sum(s[1] for s in students)
-        average_marks = total_marks / len(students)
+        average_marks = np.mean(df["Marks"].to_numpy())
 
-        pass_count = sum(1 for s in students if s[1] >= 40)
-        fail_count = len(students) - pass_count
+        pass_count = int(np.sum(df["Marks"].to_numpy() >= 40))
+        fail_count = len(df) - pass_count
 
         summary = Paragraph(
-            "Total Students: " + str(len(students)) +
+            "Total Students: " + str(len(df)) +
             "<br/>Average Marks: " + str(round(average_marks, 2)) +
             "<br/>Passed Students: " + str(pass_count) +
             "<br/>Failed Students: " + str(fail_count),
@@ -724,11 +740,11 @@ while True:
             "Attendance", "Category", "Result"
         ]]
 
-        for rank, student in enumerate(sorted_students, start=1):
+        for rank, (_, student) in enumerate(sorted_df.iterrows(), start=1):
 
-            name = student[0]
-            marks = student[1]
-            attendance = student[2]
+            name = student["Name"]
+            marks = student["Marks"]
+            attendance = student["Attendance"]
 
             if marks >= 80:
                 category = "Excellent"
@@ -741,7 +757,7 @@ while True:
 
             data.append([
                 str(rank),
-                name,
+                str(name),
                 str(marks),
                 str(attendance) + "%",
                 category,
@@ -772,7 +788,7 @@ while True:
 
         print("\nPDF Report Generated Successfully!")
         print("File Name:", pdf_file)
-        print("Total Students:", len(students))
+        print("Total Students:", len(df))
         print("Average Marks:", round(average_marks, 2))
         print("Passed Students:", pass_count)
         print("Failed Students:", fail_count)
@@ -792,15 +808,17 @@ while True:
             print("No student records available.")
             continue
 
-        names = [s[0] for s in students]
-        marks = [s[1] for s in students]
-        attendance = [s[2] for s in students]
+        df = get_dataframe()
 
-        pass_count = sum(1 for s in students if s[1] >= 40)
-        fail_count = len(students) - pass_count
+        names = df["Name"].tolist()
+        marks = df["Marks"].to_numpy()
+        attendance = df["Attendance"].to_numpy()
 
-        average_marks = sum(marks) / len(marks)
-        average_attendance = sum(attendance) / len(attendance)
+        pass_count = int(np.sum(marks >= 40))
+        fail_count = len(marks) - pass_count
+
+        average_marks = np.mean(marks)
+        average_attendance = np.mean(attendance)
 
         plt.figure(figsize=(12, 8))
 
@@ -845,7 +863,7 @@ while True:
 
         plt.tight_layout(rect=[0, 0, 1, 0.95])
 
-        print("Total Students:", len(students))
+        print("Total Students:", len(df))
         print("Average Marks:", round(average_marks, 2))
         print("Average Attendance:", round(average_attendance, 2), "%")
         print("Passed Students:", pass_count)
@@ -875,26 +893,29 @@ while True:
             print("No student records available.")
             continue
 
-        topper = max(students, key=lambda s: s[1])
+        df = get_dataframe()
 
-        lowest_performer = min(
-            students,
-            key=lambda s: s[1]
+        topper_index = df["Marks"].idxmax()
+        lowest_index = df["Marks"].idxmin()
+
+        topper = df.loc[topper_index]
+        lowest_performer = df.loc[lowest_index]
+
+        difference = np.max(df["Marks"].to_numpy()) - np.min(
+            df["Marks"].to_numpy()
         )
-
-        difference = topper[1] - lowest_performer[1]
 
         print("\nCLASS TOPPER")
         print("----------------------")
-        print("Name:", topper[0])
-        print("Marks:", topper[1])
-        print("Attendance:", topper[2], "%")
+        print("Name:", topper["Name"])
+        print("Marks:", topper["Marks"])
+        print("Attendance:", topper["Attendance"], "%")
 
         print("\nLOWEST PERFORMER")
         print("----------------------")
-        print("Name:", lowest_performer[0])
-        print("Marks:", lowest_performer[1])
-        print("Attendance:", lowest_performer[2], "%")
+        print("Name:", lowest_performer["Name"])
+        print("Marks:", lowest_performer["Marks"])
+        print("Attendance:", lowest_performer["Attendance"], "%")
 
         print("\nMARKS DIFFERENCE:", difference)
         print("\nAnalysis completed successfully!")
@@ -914,26 +935,32 @@ while True:
             print("No student records available.")
             continue
 
-        names = [s[0] for s in students]
-        marks = [s[1] for s in students]
-        attendance = [s[2] for s in students]
+        df = get_dataframe()
 
-        average_marks = sum(marks) / len(marks)
+        names = df["Name"].tolist()
+        marks = df["Marks"].to_numpy()
+        attendance = df["Attendance"].to_numpy()
 
-        topper = max(students, key=lambda s: s[1])
+        average_marks = np.mean(marks)
 
-        categories = []
+        topper_index = np.argmax(marks)
+        topper = df.iloc[topper_index]
 
-        for student in students:
+        categories = np.where(
+            marks >= 80,
+            "Excellent",
+            np.where(
+                marks >= 60,
+                "Good",
+                "Needs Improvement"
+            )
+        )
 
-            if student[1] >= 80:
-                categories.append("Excellent")
-
-            elif student[1] >= 60:
-                categories.append("Good")
-
-            else:
-                categories.append("Needs Improvement")
+        category_counts = [
+            np.sum(categories == "Excellent"),
+            np.sum(categories == "Good"),
+            np.sum(categories == "Needs Improvement")
+        ]
 
         plt.figure(figsize=(14, 5))
 
@@ -951,12 +978,6 @@ while True:
 
         plt.subplot(1, 3, 2)
 
-        category_counts = [
-            categories.count("Excellent"),
-            categories.count("Good"),
-            categories.count("Needs Improvement")
-        ]
-
         plt.bar(
             ["Excellent", "Good", "Needs Improvement"],
             category_counts
@@ -969,8 +990,8 @@ while True:
         plt.subplot(1, 3, 3)
 
         bar_colors = [
-            "orange" if student[0] == topper[0] else "steelblue"
-            for student in students
+            "orange" if name == topper["Name"] else "steelblue"
+            for name in names
         ]
 
         plt.bar(names, marks, color=bar_colors)
@@ -1003,8 +1024,8 @@ while True:
 
         print("\nAdvanced analysis completed!")
         print("Class Average:", round(average_marks, 2))
-        print("Class Topper:", topper[0])
-        print("Topper Marks:", topper[1])
+        print("Class Topper:", topper["Name"])
+        print("Topper Marks:", topper["Marks"])
         print("Graph saved as advanced_performance_analysis.png")
 
         plt.show()
@@ -1024,35 +1045,23 @@ while True:
             print("No student records available.")
             continue
 
-        total_students = len(students)
+        df = get_dataframe()
 
-        total_marks = sum(
-            student[1] for student in students
-        )
+        total_students = len(df)
 
-        average_marks = total_marks / total_students
+        marks = df["Marks"].to_numpy()
+        attendance = df["Attendance"].to_numpy()
 
-        total_attendance = sum(
-            student[2] for student in students
-        )
+        total_marks = np.sum(marks)
+        average_marks = np.mean(marks)
 
-        average_attendance = total_attendance / total_students
+        average_attendance = np.mean(attendance)
 
-        pass_count = sum(
-            1 for student in students if student[1] >= 40
-        )
-
+        pass_count = int(np.sum(marks >= 40))
         fail_count = total_students - pass_count
 
-        topper = max(
-            students,
-            key=lambda student: student[1]
-        )
-
-        lowest_performer = min(
-            students,
-            key=lambda student: student[1]
-        )
+        topper = df.loc[df["Marks"].idxmax()]
+        lowest_performer = df.loc[df["Marks"].idxmin()]
 
         if average_marks >= 80:
             overall_performance = "Excellent"
@@ -1080,19 +1089,29 @@ while True:
 
         print("\nTOPPER DETAILS")
         print("------------------------------------")
-        print("Topper Name:", topper[0])
-        print("Topper Marks:", topper[1])
-        print("Topper Attendance:", topper[2], "%")
+        print("Topper Name:", topper["Name"])
+        print("Topper Marks:", topper["Marks"])
+        print("Topper Attendance:", topper["Attendance"], "%")
 
         print("\nLOWEST PERFORMER DETAILS")
         print("------------------------------------")
-        print("Student Name:", lowest_performer[0])
-        print("Student Marks:", lowest_performer[1])
-        print("Student Attendance:", lowest_performer[2], "%")
+        print("Student Name:", lowest_performer["Name"])
+        print("Student Marks:", lowest_performer["Marks"])
+        print("Student Attendance:", lowest_performer["Attendance"], "%")
 
         print("\nOVERALL CLASS PERFORMANCE")
         print("------------------------------------")
         print("Class Performance:", overall_performance)
+
+        print("\nNUMPY STATISTICAL ANALYSIS")
+        print("------------------------------------")
+        print("Maximum Marks:", np.max(marks))
+        print("Minimum Marks:", np.min(marks))
+        print("Standard Deviation:", round(np.std(marks), 2))
+
+        print("\nPANDAS DATA SUMMARY")
+        print("------------------------------------")
+        print(df.describe())
 
         print("\n====================================")
         print(" PROJECT SUMMARY GENERATED SUCCESSFULLY!")
