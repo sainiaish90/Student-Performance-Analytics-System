@@ -1,0 +1,6 @@
+Rank,Student Name,Marks,Attendance,Performance Category,Result
+1,Aish,99.0,97.0,Excellent,PASS
+2,Riya,92.0,95.0,Excellent,PASS
+3,Sneha,76.0,88.0,Good,PASS
+4,Shiv,75.0,76.0,Good,PASS
+5,Karan,35.0,60.0,Needs Improvement,FAIL
